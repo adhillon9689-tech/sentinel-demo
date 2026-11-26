@@ -1,8 +1,9 @@
 "use client";
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Sidebar, { TabType } from './Sidebar';
 import Approvals from './Approvals';
 import AuditHistory from './AuditHistory';
+import ConnectAgent from './ConnectAgent';
 import Permissions, { PermissionMatrix, PolicyDecision } from './Permissions';
 import { MOCK_AGENTS, MOCK_AUDIT_LOGS, AuditLogEntry, Agent } from './demo-data';
 
@@ -17,24 +18,40 @@ export default function Home() {
   const [selectedAgent, setSelectedAgent] = useState('CustomerSupportBot');
   const [selectedAction, setSelectedAction] = useState('Read approved FAQ document');
   const [matrix, setMatrix] = useState<PermissionMatrix>(INITIAL_MATRIX);
-  const [logs, setLogs] = useState<AuditLogEntry[]>(MOCK_AUDIT_LOGS.map(l => ({ ...l, approvalStatus: l.decision === 'REQUIRE_APPROVAL' ? 'PENDING' : undefined })));
+  const [logs, setLogs] = useState<AuditLogEntry[]>(MOCK_AUDIT_LOGS);
+
+  const syncState = async () => {
+    const res = await fetch('/api/evaluate');
+    if (res.ok) {
+      const data = await res.json();
+      setMatrix(data.matrix);
+      setLogs(data.logs);
+    }
+  };
+
+  useEffect(() => {
+    syncState();
+    const timer = setInterval(syncState, 2000);
+    return () => clearInterval(timer);
+  }, []);
 
   const pendingLogs = logs.filter(l => l.decision === 'REQUIRE_APPROVAL' && l.approvalStatus === 'PENDING');
   const stats = { agents: MOCK_AGENTS.length, evals: logs.length, blocked: logs.filter(l => l.decision === 'BLOCK').length, pending: pendingLogs.length };
 
-  const handleEvaluate = (e: React.FormEvent) => {
+  const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const decision: PolicyDecision = matrix[selectedAgent]?.[selectedAction] || 'BLOCK';
-    const reason = decision === 'ALLOW' ? 'Permitted by configured agent policy.' : decision === 'REQUIRE_APPROVAL' ? 'Policy requires human sign-off.' : 'Blocked by configured agent policy.';
-    setLogs([{ id: `evt_${100 + logs.length + 1}`, agentName: selectedAgent, action: selectedAction, decision, reason, timestamp: new Date().toLocaleTimeString('en-GB'), approvalStatus: decision === 'REQUIRE_APPROVAL' ? 'PENDING' : undefined }, ...logs]);
+    await fetch('/api/evaluate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agentName: selectedAgent, action: selectedAction }) });
+    syncState();
   };
 
-  const handleApproval = (id: string, outcome: 'APPROVED' | 'REJECTED') => {
-    setLogs(logs.map(l => l.id === id ? { ...l, approvalStatus: outcome, reason: `${l.reason} [${outcome} by Admin]` } : l));
+  const handleApproval = async (id: string, outcome: 'APPROVED' | 'REJECTED') => {
+    await fetch('/api/evaluate', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'APPROVAL', id, outcome }) });
+    syncState();
   };
 
-  const handlePermissionChange = (agent: string, action: string, val: PolicyDecision) => {
-    setMatrix({ ...matrix, [agent]: { ...matrix[agent], [action]: val } });
+  const handlePermissionChange = async (agent: string, action: string, val: PolicyDecision) => {
+    await fetch('/api/evaluate', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'RULE', agent, action, val }) });
+    syncState();
   };
 
   return (
@@ -43,7 +60,7 @@ export default function Home() {
       <main className="flex-1 pl-72 pr-8 py-8 min-w-0">
         <header className="mb-6 flex justify-between items-center border-b border-[#1e294b] pb-4">
           <h1 className="text-xl font-bold text-white uppercase">{currentTab}</h1>
-          <div className="text-green-400 text-xs font-mono px-3 py-1 rounded-full border border-green-500/20 bg-green-500/5">● SECURE ENGINE ONLINE</div>
+          <div className="text-green-400 text-xs font-mono px-3 py-1 rounded-full border border-green-500/20 bg-green-500/5">● LIVE API SYNC ACTIVE</div>
         </header>
 
         {currentTab === 'dashboard' && (
@@ -99,6 +116,7 @@ export default function Home() {
         {currentTab === 'permissions' && <Permissions matrix={matrix} onChange={handlePermissionChange} />}
         {currentTab === 'approvals' && <Approvals pending={pendingLogs} onDecide={handleApproval} />}
         {currentTab === 'audit' && <AuditHistory logs={logs} />}
+        {currentTab === 'connect' && <ConnectAgent />}
       </main>
     </div>
   );
