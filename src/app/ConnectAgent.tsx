@@ -1,43 +1,27 @@
-"use client";
-import React, { useState } from 'react';
+'use client';
+import { useState } from 'react';
 
-export default function ConnectAgent() {
+export default function ConnectAgent({ apiKey, setApiKey, tenantName, authError }: {
+  apiKey: string; setApiKey: (k: string) => void; tenantName: string; authError: string | null;
+}) {
   const [copied, setCopied] = useState(false);
-  const endpoint = typeof window !== 'undefined' ? `${window.location.origin}/api/evaluate` : 'https://vercel.app';
-
-  const snippet = `curl -X POST "${endpoint}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "agentName": "OperationsAgent",
-    "action": "Send email broadcast to client list"
-  }'`;
-
-  const copyCode = () => {
-    navigator.clipboard.writeText(snippet);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const url = typeof window !== 'undefined' ? window.location.origin : 'https://vercel.app';
+  const curl = `curl -X POST ${url}/api/evaluate -H "Content-Type: application/json" -H "x-api-key: ${apiKey}" -d '{"agentName":"CustomerSupportBot","action":"Send email broadcast to client list"}'`;
 
   return (
-    <div className="space-y-4">
-      <div className="bg-[#0a1128] border border-[#1e294b] rounded-xl p-6">
-        <div className="flex justify-between items-center mb-3">
-          <h2 className="text-sm font-bold text-white font-mono">🔌 LIVE POLICY ENDPOINT (POST)</h2>
-          <span className="text-[11px] font-mono bg-green-500/10 text-green-400 border border-green-500/30 px-2.5 py-0.5 rounded">READY FOR N8N / PYTHON / MAKE</span>
-        </div>
-        <p className="text-xs text-slate-400 mb-4">Point any external AI agent or n8n HTTP Request node to this URL before executing sensitive tools:</p>
-        <div className="bg-[#0d1532] border border-[#1e294b] rounded-lg p-3 font-mono text-xs text-blue-400 select-all">{endpoint}</div>
+    <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-6 space-y-4 max-w-3xl">
+      <div className="flex justify-between items-center">
+        <h2 className="font-bold text-white">🔌 Connect External Agent (`v0.3` Authenticated API)</h2>
+        <span className="text-xs font-mono text-emerald-400">{authError ? '401 BLOCKED' : `TENANT: ${tenantName}`}</span>
       </div>
-
-      <div className="bg-[#0a1128] border border-[#1e294b] rounded-xl p-6">
-        <div className="flex justify-between items-center mb-3">
-          <h3 className="text-xs font-bold text-slate-300 font-mono">QUICK TEST / N8N HTTP REQUEST PAYLOAD</h3>
-          <button onClick={copyCode} className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-mono px-3 py-1.5 rounded-lg">
-            {copied ? '✓ COPIED!' : 'COPY SNIPPET'}
-          </button>
-        </div>
-        <pre className="bg-[#020617] border border-[#1e294b] rounded-lg p-4 text-xs text-slate-300 font-mono overflow-x-auto">{snippet}</pre>
+      <div className="flex gap-2">
+        <input value={apiKey} onChange={e => setApiKey(e.target.value)} className="flex-1 bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-300" />
+        <button onClick={() => setApiKey('sk_live_sentinel_demo_99x')} className="bg-slate-800 px-3 py-2 rounded-lg text-xs">Reset Key</button>
       </div>
+      <pre className="bg-[#070b14] border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300 overflow-x-auto">{curl}</pre>
+      <button onClick={() => { navigator.clipboard.writeText(curl); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="bg-blue-600 px-4 py-1.5 rounded-lg text-xs font-semibold">
+        {copied ? '✅ Copied' : 'Copy cURL'}
+      </button>
     </div>
   );
 }
