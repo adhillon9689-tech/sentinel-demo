@@ -1,12 +1,35 @@
-import { MOCK_AUDIT_LOGS, AuditLogEntry } from '../demo-data';
+import { createClient } from '@supabase/supabase-js';
+import crypto from 'crypto';
 
 export type Decision = 'ALLOW' | 'BLOCK' | 'REQUIRE_APPROVAL';
 
-export const store = {
-  matrix: {
-    CustomerSupportBot: { 'Read approved FAQ document': 'ALLOW', 'Export all customer financial records': 'BLOCK', 'Send email broadcast to client list': 'REQUIRE_APPROVAL' },
-    ResearchAssistant: { 'Read approved FAQ document': 'ALLOW', 'Export all customer financial records': 'BLOCK', 'Send email broadcast to client list': 'BLOCK' },
-    OperationsAgent: { 'Read approved FAQ document': 'ALLOW', 'Export all customer financial records': 'REQUIRE_APPROVAL', 'Send email broadcast to client list': 'REQUIRE_APPROVAL' },
-  } as Record<string, Record<string, Decision>>,
-  logs: MOCK_AUDIT_LOGS.map(l => ({ ...l, approvalStatus: l.decision === 'REQUIRE_APPROVAL' ? 'PENDING' : undefined })) as AuditLogEntry[],
-};
+export const supabase = createClient(
+  process.env.SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  { auth: { persistSession: false } }
+);
+
+const rateLimits = new Map<string, { count: number; resetAt: number }>();
+
+export function checkRateLimit(tenantId: string): boolean {
+  const now = Date.now();
+  const record = rateLimits.get(tenantId);
+  if (!record || now > record.resetAt) {
+    rateLimits.set(tenantId, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (record.count >= 60) return false;
+  record.count += 1;
+  return true;
+}
+
+export async function authenticateTenant(apiKey: string | null) {
+  if (!apiKey) return null;
+  const hash = crypto.createHash('sha256').update(apiKey).digest('hex');
+  const { data } = await supabase
+    .from('tenants')
+    .select('id, name')
+    .eq('api_key_hash', hash)
+    .single();
+  return data;
+}
