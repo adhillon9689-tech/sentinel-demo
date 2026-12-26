@@ -1,23 +1,42 @@
 'use client';
 import { useState } from 'react';
 
-export default function ConnectAgent({ apiKey, setApiKey, tenantName, authError }: {
-  apiKey: string; setApiKey: (k: string) => void; tenantName: string; authError: string | null;
+export default function ConnectAgent({ token, tenantName, keyPrefix, onRotated }: {
+  token: string; tenantName: string; keyPrefix: string; onRotated: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [freshKey, setFreshKey] = useState<string | null>(null);
+  const [rotating, setRotating] = useState(false);
+
   const url = typeof window !== 'undefined' ? window.location.origin : 'https://vercel.app';
-  const curl = `curl -X POST ${url}/api/evaluate -H "Content-Type: application/json" -H "x-api-key: ${apiKey}" -d '{"agentName":"CustomerSupportBot","action":"Send email broadcast to client list"}'`;
+  const displayKey = freshKey || keyPrefix || 'sk_live_YOUR_SECRET_KEY';
+  const curl = `curl -X POST ${url}/api/evaluate -H "Content-Type: application/json" -H "x-api-key: ${displayKey}" -d '{"agentName":"CustomerSupportBot","action":"Send email broadcast to client list"}'`;
+
+  const rotateKey = async () => {
+    setRotating(true);
+    const res = await fetch('/api/tenants', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ rotate: true }),
+    });
+    const d = await res.json();
+    setRotating(false);
+    if (res.ok && d.apiKey) { setFreshKey(d.apiKey); onRotated(); }
+  };
 
   return (
     <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-6 space-y-4 max-w-3xl">
       <div className="flex justify-between items-center">
-        <h2 className="font-bold text-white">🔌 Connect External Agent (`v0.3` Authenticated API)</h2>
-        <span className="text-xs font-mono text-emerald-400">{authError ? '401 BLOCKED' : `TENANT: ${tenantName}`}</span>
+        <h2 className="font-bold text-white">🔌 Agent API Key & Integration (`{tenantName}`)</h2>
+        <button onClick={rotateKey} disabled={rotating} className="bg-amber-600 hover:bg-amber-500 px-3 py-1.5 rounded-lg text-xs font-semibold">
+          {rotating ? 'Rotating...' : '🔄 Generate New API Key'}
+        </button>
       </div>
-      <div className="flex gap-2">
-        <input value={apiKey} onChange={e => setApiKey(e.target.value)} className="flex-1 bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-emerald-300" />
-        <button onClick={() => setApiKey('sk_live_sentinel_demo_99x')} className="bg-slate-800 px-3 py-2 rounded-lg text-xs">Reset Key</button>
-      </div>
+      {freshKey && (
+        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3 text-xs text-emerald-300 font-mono break-all">
+          ✅ New Secret Key (copy now — hashed in Postgres): <b>{freshKey}</b>
+        </div>
+      )}
       <pre className="bg-[#070b14] border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300 overflow-x-auto">{curl}</pre>
       <button onClick={() => { navigator.clipboard.writeText(curl); setCopied(true); setTimeout(() => setCopied(false), 1500); }} className="bg-blue-600 px-4 py-1.5 rounded-lg text-xs font-semibold">
         {copied ? '✅ Copied' : 'Copy cURL'}
