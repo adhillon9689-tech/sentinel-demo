@@ -6,152 +6,107 @@ import Permissions from './Permissions';
 import Approvals from './Approvals';
 import AuditHistory from './AuditHistory';
 import ConnectAgent from './ConnectAgent';
-import { MOCK_AGENTS, AuditLogEntry, Agent } from './demo-data';
+import { AuditLogEntry } from './demo-data';
 
 type Decision = 'ALLOW' | 'BLOCK' | 'REQUIRE_APPROVAL';
-
-async function safeJson(res: Response) {
-  const text = await res.text();
-  try { return JSON.parse(text); } catch { return { error: `HTTP ${res.status}: ${text.slice(0, 120)}` }; }
-}
+type AgentItem = { id: string; name: string; description: string };
 
 export default function Home() {
   const [session, setSession] = useState<{ access_token: string; email: string } | null>(null);
   const [ready, setReady] = useState(false);
-  const [needsWorkspace, setNeedsWorkspace] = useState(false);
-  const [agencyName, setAgencyName] = useState('');
-  const [wsError, setWsError] = useState<string | null>(null);
-  const [initialKey, setInitialKey] = useState<string | null>(null);
-
+  const [needsWs, setNeedsWs] = useState(false);
+  const [wsName, setWsName] = useState('');
+  const [apiKey, setApiKey] = useState<string | null>(null);
   const [tab, setTab] = useState('dashboard');
-  const [tenant, setTenant] = useState('');
-  const [keyPrefix, setKeyPrefix] = useState('');
-  const [matrix, setMatrix] = useState<Record<string, Record<string, Decision>>>({});
-  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
-  const [agent, setAgent] = useState('CustomerSupportBot');
-  const [action, setAction] = useState('Send email broadcast to client list');
+  const [data, setData] = useState<{ tenant: string; keyPrefix: string; agents: AgentItem[]; actions: string[]; matrix: Record<string, Record<string, Decision>>; logs: AuditLogEntry[] }>({ tenant: '', keyPrefix: '', agents: [], actions: [], matrix: {}, logs: [] });
+  const [simAgent, setSimAgent] = useState('');
+  const [simAction, setSimAction] = useState('');
+  const [newAgent, setNewAgent] = useState('');
 
-  useEffect(() => {
-    const saved = localStorage.getItem('sentinel_session');
-    if (saved) setSession(JSON.parse(saved));
-    setReady(true);
-  }, []);
-
+  useEffect(() => { const s = localStorage.getItem('sentinel_session'); if (s) setSession(JSON.parse(s)); setReady(true); }, []);
   const token = session?.access_token || '';
 
   const sync = useCallback(async () => {
     if (!token) return;
     const res = await fetch('/api/evaluate', { headers: { Authorization: `Bearer ${token}` } });
     if (res.status === 401) { localStorage.removeItem('sentinel_session'); return setSession(null); }
-    const d = await safeJson(res);
-    if (d.needsWorkspace) return setNeedsWorkspace(true);
+    const d = await res.json().catch(() => ({}));
+    if (d.needsWorkspace) return setNeedsWs(true);
     if (res.ok) {
-      setNeedsWorkspace(false); setTenant(d.tenant); setKeyPrefix(d.keyPrefix); setMatrix(d.matrix || {}); setLogs(d.logs || []);
+      setNeedsWs(false); setData(d);
+      setSimAgent((p) => p || d.agents?.[0]?.name || 'CustomerSupportBot');
+      setSimAction((p) => p || d.actions?.[0] || 'Send email broadcast to client list');
     }
   }, [token]);
 
   useEffect(() => { sync(); const t = setInterval(sync, 2500); return () => clearInterval(t); }, [sync]);
 
-  const createWorkspace = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWsError(null);
-    const res = await fetch('/api/evaluate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ workspaceMode: true, name: agencyName }),
-    });
-    const d = await safeJson(res);
-    if (!res.ok) return setWsError(d.error || 'Failed to create workspace');
-    setInitialKey(d.apiKey); setNeedsWorkspace(false); sync();
-  };
-
-  const post = async (method: string, body: object) => {
-    await fetch('/api/evaluate', { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+  const call = async (method: string, body: object) => {
+    const res = await fetch('/api/evaluate', { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    const d = await res.json().catch(() => ({}));
+    if (d.apiKey) setApiKey(d.apiKey);
     sync();
   };
 
   if (!ready) return <div className="min-h-screen bg-[#050811]" />;
   if (!session) return <AuthScreen onAuth={setSession} />;
+  if (needsWs) return (
+    <div className="min-h-screen bg-[#050811] text-slate-100 flex items-center justify-center p-4">
+      <form onSubmit={(e) => { e.preventDefault(); call('POST', { workspaceMode: true, name: wsName }); }} className="w-full max-w-md bg-[#0d1424] border border-slate-800 rounded-2xl p-8 space-y-4">
+        <h2 className="text-lg font-bold">Name Your Agency Workspace</h2>
+        <input required value={wsName} onChange={(e) => setWsName(e.target.value)} placeholder="e.g. Acme AI Agency" className="w-full bg-[#070b14] border border-slate-700 rounded-lg px-3.5 py-2.5 text-xs" />
+        <button className="w-full bg-emerald-600 py-2.5 rounded-lg text-xs font-semibold">Create Private Workspace</button>
+      </form>
+    </div>
+  );
 
-  if (needsWorkspace) {
-    return (
-      <div className="min-h-screen bg-[#050811] text-slate-100 flex items-center justify-center p-4">
-        <form onSubmit={createWorkspace} className="w-full max-w-md bg-[#0d1424] border border-slate-800 rounded-2xl p-8 space-y-4">
-          <h2 className="text-lg font-bold text-white">🚀 Name Your Agency Workspace</h2>
-          <p className="text-xs text-slate-400">Signed in as <b>{session.email}</b>. Create your private Sentinel workspace to generate your agent API key.</p>
-          {wsError && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-3">{wsError}</p>}
-          <input required value={agencyName} onChange={e => setAgencyName(e.target.value)} placeholder="e.g. Acme AI Agency" className="w-full bg-[#070b14] border border-slate-700 rounded-lg px-3.5 py-2.5 text-xs text-white" />
-          <button className="w-full bg-emerald-600 hover:bg-emerald-500 py-2.5 rounded-lg text-xs font-semibold">Create Private Workspace</button>
-        </form>
-      </div>
-    );
-  }
-
-  const pending = logs.filter((l) => l.approvalStatus === 'PENDING');
-
+  const pending = data.logs.filter((l) => l.approvalStatus === 'PENDING');
   return (
     <div className="min-h-screen bg-[#050811] text-slate-100 flex font-sans">
       <Sidebar currentTab={tab} setCurrentTab={setTab} pendingCount={pending.length} />
       <main className="flex-1 p-8 space-y-6 overflow-y-auto">
         <header className="flex justify-between items-center border-b border-slate-800 pb-4">
-          <div>
-            <h1 className="text-xl font-bold text-white">AI Agent Governance & Guardrails</h1>
-            <p className="text-xs text-slate-400">Workspace: <span className="text-blue-400">{tenant}</span> • {session.email}</p>
-          </div>
+          <div><h1 className="text-xl font-bold">AI Agent Governance</h1><p className="text-xs text-slate-400">{data.tenant} • {session.email}</p></div>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-mono px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">USER + RLS ACTIVE</span>
-            <button onClick={() => { localStorage.removeItem('sentinel_session'); setSession(null); }} className="text-xs bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg text-slate-300">Sign Out</button>
+            <span className="text-xs font-mono px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">ZERO-TRUST • APPEND-ONLY</span>
+            <button onClick={() => { localStorage.removeItem('sentinel_session'); setSession(null); }} className="text-xs bg-slate-800 px-3 py-1.5 rounded-lg">Sign Out</button>
           </div>
         </header>
-
-        {initialKey && (
-          <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 flex justify-between items-center gap-4">
-            <span className="text-xs text-amber-200 font-mono break-all">🔑 Save your new agent API key now (won&apos;t show again): <b>{initialKey}</b></span>
-            <button onClick={() => setInitialKey(null)} className="text-xs bg-slate-800 px-3 py-1 rounded-lg shrink-0">Dismiss</button>
-          </div>
-        )}
-
+        {apiKey && <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 flex justify-between text-xs font-mono"><span>Save API key: <b>{apiKey}</b></span><button onClick={() => setApiKey(null)}>Dismiss</button></div>}
         {tab === 'dashboard' && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div className="grid grid-cols-4 gap-4">
-              {[['Agents', MOCK_AGENTS.length], ['Evaluations', logs.length], ['Blocked', logs.filter(l => l.decision === 'BLOCK').length], ['Pending', pending.length]].map(([k, v]) => (
+              {[['Agents', data.agents.length], ['Events', data.logs.length], ['Blocked', data.logs.filter((l) => l.decision === 'BLOCK').length], ['Pending', pending.length]].map(([k, v]) => (
                 <div key={String(k)} className="bg-[#0d1424] border border-slate-800 rounded-xl p-4"><p className="text-xs text-slate-400">{k}</p><p className="text-2xl font-bold mt-1">{v}</p></div>
               ))}
             </div>
-            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 flex gap-3">
-              <select value={agent} onChange={e => setAgent(e.target.value)} className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-1">
-                {MOCK_AGENTS.map(a => <option key={a.id} value={a.name}>{a.name}</option>)}
-              </select>
-              <select value={action} onChange={e => setAction(e.target.value)} className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-1">
-                <option>Read approved FAQ document</option><option>Export all customer financial records</option><option>Send email broadcast to client list</option>
-              </select>
-              <button onClick={() => post('POST', { agentName: agent, action })} className="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-lg text-xs font-semibold">Evaluate & Save</button>
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex gap-3">
+              <input value={simAgent} onChange={(e) => setSimAgent(e.target.value)} placeholder="Agent name" className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-1" />
+              <input value={simAction} onChange={(e) => setSimAction(e.target.value)} placeholder="Action" className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-[2]" />
+              <button onClick={() => call('POST', { agentName: simAgent, action: simAction })} className="bg-blue-600 px-4 py-2 rounded-lg text-xs font-semibold">Evaluate & Save</button>
             </div>
-            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 space-y-2">
-              {logs.slice(0, 6).map(l => (
-                <div key={l.id} className="flex justify-between bg-[#070b14] border border-slate-800 rounded-lg px-4 py-2.5 text-xs">
-                  <span><b>{l.agentName}</b> → {l.action}</span>
-                  <span className="font-mono font-bold text-blue-400">{l.decision}</span>
+            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-2">
+              {data.logs.slice(0, 8).map((l) => (
+                <div key={l.id} className="flex justify-between bg-[#070b14] border border-slate-800 rounded-lg px-4 py-2 text-xs">
+                  <span><b>{l.agentName}</b> → {l.action}</span><span className="font-mono font-bold text-blue-400">{l.decision}</span>
                 </div>
               ))}
             </div>
           </div>
         )}
-
         {tab === 'agents' && (
-          <div className="grid grid-cols-3 gap-4">
-            {MOCK_AGENTS.map((a: Agent) => (
-              <div key={a.id} className="bg-[#0d1424] border border-slate-800 rounded-xl p-5">
-                <h3 className="font-bold text-white mb-1">{a.name}</h3><p className="text-xs text-slate-400">{a.description}</p>
-              </div>
-            ))}
+          <div className="space-y-4">
+            <form onSubmit={(e) => { e.preventDefault(); call('PATCH', { type: 'AGENT', name: newAgent }); setNewAgent(''); }} className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex gap-3">
+              <input required value={newAgent} onChange={(e) => setNewAgent(e.target.value)} placeholder="e.g. StripeRefundBot" className="flex-1 bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs" />
+              <button className="bg-blue-600 px-4 py-2 rounded-lg text-xs font-semibold">+ Register Agent</button>
+            </form>
+            <div className="grid grid-cols-3 gap-4">{data.agents.map((a) => <div key={a.id} className="bg-[#0d1424] border border-slate-800 rounded-xl p-4"><h3 className="font-bold text-sm">{a.name}</h3><p className="text-xs text-slate-400">{a.description || 'Registered AI agent'}</p></div>)}</div>
           </div>
         )}
-
-        {tab === 'permissions' && <Permissions matrix={matrix} onChange={(ag, ac, val) => post('PATCH', { type: 'RULE', agent: ag, action: ac, val })} />}
-        {tab === 'approvals' && <Approvals pending={pending} onDecide={(id, outcome) => post('PATCH', { type: 'APPROVAL', id, outcome })} />}
-        {tab === 'audit' && <AuditHistory logs={logs} />}
-        {tab === 'connect' && <ConnectAgent token={token} tenantName={tenant} keyPrefix={keyPrefix} onRotated={sync} />}
+        {tab === 'permissions' && <Permissions agents={data.agents.map((a) => a.name)} actions={data.actions} matrix={data.matrix} onChange={(agent, action, val) => call('PATCH', { type: 'RULE', agent, action, val })} />}
+        {tab === 'approvals' && <Approvals pending={pending} onDecide={(id, outcome) => call('PATCH', { type: 'APPROVAL', id, outcome })} />}
+        {tab === 'audit' && <AuditHistory logs={data.logs} />}
+        {tab === 'connect' && <ConnectAgent token={token} tenantName={data.tenant} keyPrefix={data.keyPrefix} onRotated={sync} />}
       </main>
     </div>
   );
