@@ -12,19 +12,22 @@ export default function Permissions({
   agents: string[];
   actions: string[];
   matrix: Record<string, Record<string, Decision>>;
-  onChange: (agent: string, action: string, val: Decision) => void;
+  onChange: (agent: string, action: string, val: Decision) => Promise<void> | void;
 }) {
   const [newAgent, setNewAgent] = useState('');
   const [newAction, setNewAction] = useState('');
   const [newDecision, setNewDecision] = useState<Decision>('BLOCK');
+  const [saving, setSaving] = useState(false);
 
-  const handleAddRule = (e: React.FormEvent) => {
+  const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetAgent = newAgent.trim() || agents[0] || 'CustomerSupportBot';
     const targetAction = newAction.trim();
-    if (!targetAction) return;
-    onChange(targetAgent, targetAction, newDecision);
+    if (!targetAction || saving) return;
+    setSaving(true);
+    await onChange(targetAgent, targetAction, newDecision);
     setNewAction('');
+    setSaving(false);
   };
 
   return (
@@ -47,7 +50,9 @@ export default function Permissions({
             <option value="BLOCK">BLOCK</option>
           </select>
         </div>
-        <button className="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-xs font-semibold text-white">+ Add Action Rule</button>
+        <button disabled={saving} className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2 rounded-lg text-xs font-semibold text-white">
+          {saving ? 'Adding Rule...' : '+ Add Action Rule'}
+        </button>
       </form>
 
       <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-6 overflow-x-auto">
