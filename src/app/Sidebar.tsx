@@ -27,7 +27,7 @@ export default function Sidebar({ currentTab, setCurrentTab, pendingCount }: Sid
             <div className="flex items-center gap-2">
               <span className="font-bold tracking-wider text-white text-sm">SENTINEL</span>
               <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 rounded">
-                v0.3
+                v0.5
               </span>
             </div>
             <p className="text-[11px] text-slate-400">AI Governance Control Plane</p>
