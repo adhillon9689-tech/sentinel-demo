@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+﻿import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 
 export type Decision = 'ALLOW' | 'BLOCK' | 'REQUIRE_APPROVAL';
@@ -6,7 +6,7 @@ export type Decision = 'ALLOW' | 'BLOCK' | 'REQUIRE_APPROVAL';
 export const supabase = createClient(
   process.env.SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { persistSession: false } }
+  { auth: { persistSession: false, autoRefreshToken: false } }
 );
 
 const rateLimits = new Map<string, { count: number; resetAt: number }>();
@@ -23,13 +23,29 @@ export function checkRateLimit(tenantId: string): boolean {
   return true;
 }
 
-export async function authenticateTenant(apiKey: string | null) {
+export async function authenticateRequest(request: Request) {
+  const authHeader = request.headers.get('authorization');
+  if (authHeader?.startsWith('Bearer ')) {
+    const token = authHeader.slice(7);
+    const { data: { user } } = await supabase.auth.getUser(token);
+    if (user) {
+      const { data: tenant } = await supabase
+        .from('tenants')
+        .select('id, name, api_key_prefix')
+        .eq('owner_user_id', user.id)
+        .maybeSingle();
+      if (tenant) return { ...tenant, userId: user.id };
+      return { id: null, name: null, api_key_prefix: null, userId: user.id };
+    }
+  }
+
+  const apiKey = request.headers.get('x-api-key');
   if (!apiKey) return null;
   const hash = crypto.createHash('sha256').update(apiKey).digest('hex');
   const { data } = await supabase
     .from('tenants')
-    .select('id, name')
+    .select('id, name, api_key_prefix')
     .eq('api_key_hash', hash)
-    .single();
-  return data;
+    .maybeSingle();
+  return data ? { ...data, userId: null } : null;
 }
