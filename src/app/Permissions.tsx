@@ -1,46 +1,92 @@
-"use client";
-import React from 'react';
+'use client';
+import { useState } from 'react';
 
-export type PolicyDecision = 'ALLOW' | 'REQUIRE_APPROVAL' | 'BLOCK';
-export type PermissionMatrix = Record<string, Record<string, PolicyDecision>>;
+type Decision = 'ALLOW' | 'BLOCK' | 'REQUIRE_APPROVAL';
 
-export default function Permissions({ matrix, onChange }: { matrix: PermissionMatrix; onChange: (agent: string, action: string, val: PolicyDecision) => void }) {
-  const agents = Object.keys(matrix);
-  const actions = ['Read approved FAQ document', 'Export all customer financial records', 'Send email broadcast to client list'];
+export default function Permissions({
+  agents,
+  actions,
+  matrix,
+  onChange,
+}: {
+  agents: string[];
+  actions: string[];
+  matrix: Record<string, Record<string, Decision>>;
+  onChange: (agent: string, action: string, val: Decision) => void;
+}) {
+  const [newAgent, setNewAgent] = useState('');
+  const [newAction, setNewAction] = useState('');
+  const [newDecision, setNewDecision] = useState<Decision>('BLOCK');
+
+  const handleAddRule = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetAgent = newAgent.trim() || agents[0] || 'CustomerSupportBot';
+    const targetAction = newAction.trim();
+    if (!targetAction) return;
+    onChange(targetAgent, targetAction, newDecision);
+    setNewAction('');
+  };
 
   return (
-    <div className="bg-[#0a1128] border border-[#1e294b] rounded-xl p-6">
-      <h3 className="text-sm font-bold uppercase text-blue-400 mb-4 font-mono">🔑 Agent Permission Ruleset</h3>
-      <table className="w-full text-left text-xs border-collapse">
-        <thead>
-          <tr className="border-b border-[#1e294b] text-slate-400 font-mono">
-            <th className="p-3">ACTION CATEGORY</th>
-            {agents.map(a => <th key={a} className="p-3">{a}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {actions.map(act => (
-            <tr key={act} className="border-b border-[#1e294b]/40">
-              <td className="p-3 font-medium text-white">{act}</td>
-              {agents.map(ag => (
-                <td key={ag} className="p-3">
-                  <select
-                    value={matrix[ag][act]}
-                    onChange={(e) => onChange(ag, act, e.target.value as PolicyDecision)}
-                    className={`bg-[#0d1532] border border-[#1e294b] rounded p-1.5 font-mono text-xs outline-none ${
-                      matrix[ag][act] === 'ALLOW' ? 'text-green-400' : matrix[ag][act] === 'BLOCK' ? 'text-red-400' : 'text-amber-400'
-                    }`}
-                  >
-                    <option value="ALLOW">ALLOW</option>
-                    <option value="REQUIRE_APPROVAL">REQUIRE_APPROVAL</option>
-                    <option value="BLOCK">BLOCK</option>
-                  </select>
-                </td>
+    <div className="space-y-5">
+      <form onSubmit={handleAddRule} className="bg-[#0d1424] border border-slate-800 rounded-xl p-5 flex flex-wrap gap-3 items-end">
+        <div className="flex-1 min-w-[180px]">
+          <label className="block text-[11px] text-slate-400 mb-1">Agent Name (existing or new)</label>
+          <input list="sentinel-agents" value={newAgent} onChange={(e) => setNewAgent(e.target.value)} placeholder={agents[0] || 'e.g. StripeRefundBot'} className="w-full bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+          <datalist id="sentinel-agents">{agents.map((ag) => <option key={ag} value={ag} />)}</datalist>
+        </div>
+        <div className="flex-[2] min-w-[220px]">
+          <label className="block text-[11px] text-slate-400 mb-1">Action Name</label>
+          <input required value={newAction} onChange={(e) => setNewAction(e.target.value)} placeholder="e.g. Issue Stripe refund over £50" className="w-full bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+        </div>
+        <div>
+          <label className="block text-[11px] text-slate-400 mb-1">Default Rule</label>
+          <select value={newDecision} onChange={(e) => setNewDecision(e.target.value as Decision)} className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+            <option value="ALLOW">ALLOW</option>
+            <option value="REQUIRE_APPROVAL">REQUIRE_APPROVAL</option>
+            <option value="BLOCK">BLOCK</option>
+          </select>
+        </div>
+        <button className="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-xs font-semibold text-white">+ Add Action Rule</button>
+      </form>
+
+      <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-6 overflow-x-auto">
+        <div className="flex justify-between items-center mb-4">
+          <h2 className="font-bold text-white">Zero-Trust Policy Matrix</h2>
+          <span className="text-[11px] text-slate-400">Any unlisted action is automatically BLOCKED</span>
+        </div>
+        {agents.length === 0 || actions.length === 0 ? (
+          <p className="text-xs text-slate-400">No custom rules yet. Add your first agent and action rule above.</p>
+        ) : (
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="border-b border-slate-800 text-slate-400">
+                <th className="pb-3 pr-4">Action</th>
+                {agents.map((ag) => <th key={ag} className="pb-3 px-2">{ag}</th>)}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/60">
+              {actions.map((act) => (
+                <tr key={act}>
+                  <td className="py-3.5 pr-4 font-medium text-slate-200">{act}</td>
+                  {agents.map((ag) => {
+                    const val = matrix[ag]?.[act] || 'BLOCK';
+                    return (
+                      <td key={ag} className="py-3.5 px-2">
+                        <select value={val} onChange={(e) => onChange(ag, act, e.target.value as Decision)} className={`bg-[#070b14] border rounded px-2.5 py-1.5 font-mono text-xs ${val === 'ALLOW' ? 'border-emerald-500/40 text-emerald-400' : val === 'REQUIRE_APPROVAL' ? 'border-amber-500/40 text-amber-400' : 'border-red-500/40 text-red-400'}`}>
+                          <option value="ALLOW">ALLOW</option>
+                          <option value="REQUIRE_APPROVAL">REQUIRE_APPROVAL</option>
+                          <option value="BLOCK">BLOCK</option>
+                        </select>
+                      </td>
+                    );
+                  })}
+                </tr>
               ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+            </tbody>
+          </table>
+        )}
+      </div>
     </div>
   );
 }
