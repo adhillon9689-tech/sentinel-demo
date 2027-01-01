@@ -1,25 +1,60 @@
-"use client";
-import React from 'react';
+'use client';
 import { AuditLogEntry } from './demo-data';
 
-export default function Approvals({ pending, onDecide }: { pending: AuditLogEntry[], onDecide: (id: string, out: 'APPROVED' | 'REJECTED') => void }) {
-  if (pending.length === 0) return <div className="bg-[#0a1128] border border-[#1e294b] rounded-xl p-8 text-center text-slate-400 text-sm">✅ All caught up! No pending actions.</div>;
+export default function Approvals({
+  pending,
+  onDecide,
+}: {
+  pending: AuditLogEntry[];
+  onDecide: (id: string, outcome: 'APPROVED' | 'REJECTED') => void;
+}) {
   return (
-    <div className="space-y-4">
-      {pending.map((log) => (
-        <div key={log.id} className="bg-[#0a1128] border border-amber-500/30 rounded-xl p-5 flex justify-between items-center">
-          <div>
-            <span className="text-xs font-mono text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded mr-2">{log.id}</span>
-            <strong className="text-white">{log.agentName}</strong>
-            <p className="text-sm text-blue-400 mt-1">{log.action}</p>
-            <p className="text-xs text-slate-400">{log.reason}</p>
-          </div>
-          <div className="flex gap-2">
-            <button onClick={() => onDecide(log.id, 'APPROVED')} className="bg-green-600 hover:bg-green-500 text-white text-xs font-mono px-4 py-2 rounded-lg">✓ APPROVE</button>
-            <button onClick={() => onDecide(log.id, 'REJECTED')} className="bg-red-600 hover:bg-red-500 text-white text-xs font-mono px-4 py-2 rounded-lg">✕ REJECT</button>
-          </div>
+    <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-4">
+      <div className="flex justify-between items-center">
+        <div>
+          <h2 className="font-semibold text-slate-900 text-sm">Human Approval Queue</h2>
+          <p className="text-xs text-slate-500 mt-0.5">Paused high-risk actions awaiting supervisor sign-off</p>
         </div>
-      ))}
+        <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+          {pending.length} Pending
+        </span>
+      </div>
+
+      {pending.length === 0 ? (
+        <div className="bg-slate-50 border border-slate-100 rounded-xl p-8 text-center">
+          <p className="text-xs font-medium text-slate-700">All clear — no actions awaiting approval</p>
+          <p className="text-[11px] text-slate-400 mt-1">Actions set to REQUIRE_APPROVAL in Policy Matrix will appear here.</p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {pending.map((item) => (
+            <div key={item.id} className="flex flex-wrap justify-between items-center gap-4 bg-slate-50/80 border border-slate-200/70 rounded-xl p-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-xs text-slate-900">{item.agentName}</span>
+                  <span className="text-[11px] font-mono text-slate-400">#{item.id} • {item.timestamp}</span>
+                </div>
+                <p className="text-xs text-slate-700 mt-1">{item.action}</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">{item.reason}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => onDecide(item.id, 'REJECTED')}
+                  className="bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-slate-700 px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all"
+                >
+                  Reject
+                </button>
+                <button
+                  onClick={() => onDecide(item.id, 'APPROVED')}
+                  className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 rounded-xl text-xs font-medium transition-all"
+                >
+                  Approve
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
