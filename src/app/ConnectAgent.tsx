@@ -6,6 +6,8 @@ export default function ConnectAgent({ token, tenantName, keyPrefix, onRotated }
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const endpoint = typeof window !== 'undefined' ? `${window.location.origin}/api/evaluate` : '/api/evaluate';
+
   const rotateKey = async () => {
     setBusy(true);
     const res = await fetch('/api/evaluate', {
@@ -55,7 +57,7 @@ export default function ConnectAgent({ token, tenantName, keyPrefix, onRotated }
 
       <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-3">
         <h3 className="font-semibold text-slate-900 text-sm">Runtime Enforcement Snippet (Check Before Tool Execution)</h3>
-        <pre className="bg-slate-950 text-slate-100 rounded-xl p-4 text-[11px] font-mono overflow-x-auto leading-relaxed">{`const res = await fetch("https://vercel.app", {
+        <pre className="bg-slate-950 text-slate-100 rounded-xl p-4 text-[11px] font-mono overflow-x-auto leading-relaxed">{`const res = await fetch("${endpoint}", {
   method: "POST",
   headers: { "x-api-key": process.env.SENTINEL_API_KEY, "Content-Type": "application/json" },
   body: JSON.stringify({ agentName: "StripeRefundBot", action: "Issue refund over £50" })
