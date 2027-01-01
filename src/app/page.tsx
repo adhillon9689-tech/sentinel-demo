@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import AuthScreen from './AuthScreen';
 import Sidebar from './Sidebar';
 import Permissions from './Permissions';
@@ -24,52 +24,54 @@ export default function Home() {
   const [simAction, setSimAction] = useState('');
   const [newAgent, setNewAgent] = useState('');
   const [busy, setBusy] = useState(false);
+  const ver = useRef(0);
+  const inflight = useRef(0);
 
   useEffect(() => { const s = localStorage.getItem('sentinel_session'); if (s) setSession(JSON.parse(s)); setReady(true); }, []);
   const token = session?.access_token || '';
   const signOut = () => { localStorage.removeItem('sentinel_session'); setSession(null); setNeedsWs(false); setErr(null); };
 
-  const applyPayload = useCallback((d: Record<string, unknown>) => {
+  const apply = useCallback((d: Record<string, unknown>) => {
     if (d.needsWorkspace) return setNeedsWs(true);
     if (d.tenant) {
-      setNeedsWs(false);
-      setData(d as typeof data);
-      const ags = (d.agents as AgentItem[]) || [];
-      const acts = (d.actions as string[]) || [];
-      setSimAgent((p) => p || ags[0]?.name || 'CustomerSupportBot');
-      setSimAction((p) => p || acts[0] || 'Send email broadcast to client list');
+      setNeedsWs(false); setData(d as typeof data);
+      setSimAgent((p) => p || ((d.agents as AgentItem[])?.[0]?.name) || 'CustomerSupportBot');
+      setSimAction((p) => p || ((d.actions as string[])?.[0]) || 'Send email broadcast to client list');
     }
   }, []);
 
   const sync = useCallback(async () => {
-    if (!token) return;
+    if (!token || inflight.current > 0) return;
+    const v = ver.current;
     const res = await fetch('/api/evaluate', { headers: { Authorization: `Bearer ${token}` } });
     if (res.status === 401) return signOut();
+    if (v !== ver.current || inflight.current > 0) return;
     const d = await res.json().catch(() => ({}));
-    if (res.ok) applyPayload(d);
-  }, [token, applyPayload]);
+    if (res.ok) apply(d);
+  }, [token, apply]);
 
-  useEffect(() => { sync(); const t = setInterval(sync, 2500); return () => clearInterval(t); }, [sync]);
+  useEffect(() => { sync(); const t = setInterval(sync, 4000); return () => clearInterval(t); }, [sync]);
 
   const call = async (method: string, body: Record<string, unknown>) => {
-    setErr(null);
+    setErr(null); ver.current += 1; inflight.current += 1;
+    const v = ver.current;
     if (body.type === 'RULE') {
       const ag = String(body.agent), ac = String(body.action), val = body.val as Decision;
-      setData((prev) => ({
-        ...prev,
-        agents: prev.agents.some((a) => a.name === ag) ? prev.agents : [...prev.agents, { id: ag, name: ag, description: '' }],
-        actions: prev.actions.includes(ac) ? prev.actions : [...prev.actions, ac],
-        matrix: { ...prev.matrix, [ag]: { ...(prev.matrix[ag] || {}), [ac]: val } },
+      setData((p) => ({
+        ...p,
+        agents: p.agents.some((a) => a.name === ag) ? p.agents : [...p.agents, { id: ag, name: ag, description: '' }],
+        actions: p.actions.includes(ac) ? p.actions : [...p.actions, ac],
+        matrix: { ...p.matrix, [ag]: { ...(p.matrix[ag] || {}), [ac]: val } },
       }));
     }
     setBusy(true);
-    const res = await fetch('/api/evaluate', { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) setErr(d.error || `Request failed (${res.status})`);
-    else if (d.apiKey) { setApiKey(d.apiKey); await sync(); }
-    else if (d.tenant) applyPayload(d);
-    else await sync();
-    setBusy(false);
+    try {
+      const res = await fetch('/api/evaluate', { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) setErr(d.error || `Error ${res.status}`);
+      else if (d.apiKey) setApiKey(d.apiKey);
+      else if (d.tenant && v === ver.current) apply(d);
+    } finally { inflight.current -= 1; setBusy(false); }
   };
 
   if (!ready) return <div className="min-h-screen bg-[#050811]" />;
@@ -77,8 +79,7 @@ export default function Home() {
   if (needsWs) return (
     <div className="min-h-screen bg-[#050811] text-slate-100 flex items-center justify-center p-4">
       <form onSubmit={(e) => { e.preventDefault(); call('POST', { workspaceMode: true, name: wsName }); }} className="w-full max-w-md bg-[#0d1424] border border-slate-800 rounded-2xl p-8 space-y-4">
-        <div className="flex justify-between items-center"><h2 className="text-lg font-bold">Name Your Agency Workspace</h2><button type="button" onClick={signOut} className="text-xs text-slate-400 hover:text-white">Sign Out</button></div>
-        <p className="text-xs text-slate-400">Signed in as <b>{session.email}</b></p>
+        <div className="flex justify-between"><h2 className="text-lg font-bold">Name Your Agency Workspace</h2><button type="button" onClick={signOut} className="text-xs text-slate-400">Sign Out</button></div>
         {err && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-3">{err}</p>}
         <input required value={wsName} onChange={(e) => setWsName(e.target.value)} placeholder="e.g. Acme AI Agency" className="w-full bg-[#070b14] border border-slate-700 rounded-lg px-3.5 py-2.5 text-xs" />
         <button disabled={busy} className="w-full bg-emerald-600 py-2.5 rounded-lg text-xs font-semibold">{busy ? 'Creating...' : 'Create Private Workspace'}</button>
@@ -108,16 +109,12 @@ export default function Home() {
               ))}
             </div>
             <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex gap-3">
-              <input value={simAgent} onChange={(e) => setSimAgent(e.target.value)} placeholder="Agent name" className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-1" />
+              <input value={simAgent} onChange={(e) => setSimAgent(e.target.value)} placeholder="Agent" className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-1" />
               <input value={simAction} onChange={(e) => setSimAction(e.target.value)} placeholder="Action" className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-[2]" />
-              <button disabled={busy} onClick={() => call('POST', { agentName: simAgent, action: simAction })} className="bg-blue-600 disabled:opacity-50 px-4 py-2 rounded-lg text-xs font-semibold">{busy ? 'Evaluating...' : 'Evaluate & Save'}</button>
+              <button disabled={busy} onClick={() => call('POST', { agentName: simAgent, action: simAction })} className="bg-blue-600 px-4 py-2 rounded-lg text-xs font-semibold">{busy ? '...' : 'Evaluate & Save'}</button>
             </div>
             <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-2">
-              {data.logs.slice(0, 8).map((l) => (
-                <div key={l.id} className="flex justify-between bg-[#070b14] border border-slate-800 rounded-lg px-4 py-2 text-xs">
-                  <span><b>{l.agentName}</b> → {l.action}</span><span className="font-mono font-bold text-blue-400">{l.decision}</span>
-                </div>
-              ))}
+              {data.logs.slice(0, 8).map((l) => <div key={l.id} className="flex justify-between bg-[#070b14] border border-slate-800 rounded-lg px-4 py-2 text-xs"><span><b>{l.agentName}</b> → {l.action}</span><span className="font-mono font-bold text-blue-400">{l.decision}</span></div>)}
             </div>
           </div>
         )}
@@ -125,7 +122,7 @@ export default function Home() {
           <div className="space-y-4">
             <form onSubmit={async (e) => { e.preventDefault(); await call('PATCH', { type: 'AGENT', name: newAgent }); setNewAgent(''); }} className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex gap-3">
               <input required value={newAgent} onChange={(e) => setNewAgent(e.target.value)} placeholder="e.g. StripeRefundBot" className="flex-1 bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs" />
-              <button disabled={busy} className="bg-blue-600 disabled:opacity-50 px-4 py-2 rounded-lg text-xs font-semibold">{busy ? 'Registering...' : '+ Register Agent'}</button>
+              <button disabled={busy} className="bg-blue-600 px-4 py-2 rounded-lg text-xs font-semibold">{busy ? '...' : '+ Register Agent'}</button>
             </form>
             <div className="grid grid-cols-3 gap-4">{data.agents.map((a) => <div key={a.id} className="bg-[#0d1424] border border-slate-800 rounded-xl p-4"><h3 className="font-bold text-sm">{a.name}</h3><p className="text-xs text-slate-400">{a.description || 'Registered AI agent'}</p></div>)}</div>
           </div>
