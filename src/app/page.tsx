@@ -49,7 +49,16 @@ export default function Home() {
 
   useEffect(() => { sync(); const t = setInterval(sync, 2500); return () => clearInterval(t); }, [sync]);
 
-  const call = async (method: string, body: object) => {
+  const call = async (method: string, body: Record<string, unknown>) => {
+    if (body.type === 'RULE') {
+      const ag = String(body.agent), ac = String(body.action), val = body.val as Decision;
+      setData((prev) => ({
+        ...prev,
+        agents: prev.agents.some((a) => a.name === ag) ? prev.agents : [...prev.agents, { id: ag, name: ag, description: '' }],
+        actions: prev.actions.includes(ac) ? prev.actions : [...prev.actions, ac],
+        matrix: { ...prev.matrix, [ag]: { ...(prev.matrix[ag] || {}), [ac]: val } },
+      }));
+    }
     setBusy(true);
     const res = await fetch('/api/evaluate', { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
     const d = await res.json().catch(() => ({}));
@@ -79,7 +88,7 @@ export default function Home() {
         <header className="flex justify-between items-center border-b border-slate-800 pb-4">
           <div><h1 className="text-xl font-bold">AI Agent Governance</h1><p className="text-xs text-slate-400">{data.tenant} • {session.email}</p></div>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-mono px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">ZERO-TRUST • APPEND-ONLY</span>
+            <span className="text-xs font-mono px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">API ENFORCEMENT • AUDIT ACTIVE</span>
             <button onClick={() => { localStorage.removeItem('sentinel_session'); setSession(null); }} className="text-xs bg-slate-800 px-3 py-1.5 rounded-lg">Sign Out</button>
           </div>
         </header>
