@@ -9,7 +9,7 @@ export async function GET(request: Request) {
     if (!auth.id) return NextResponse.json({ needsWorkspace: true });
 
     const [{ data: agentRows }, { data: policyRows }, { data: logRows }] = await Promise.all([
-      supabase.from('agents').select('id, name, description').eq('tenant_id', auth.id).order('created_at', { ascending: true }),
+      supabase.from('agents').select('id, name, description').eq('tenant_id', auth.id).order('name', { ascending: true }),
       supabase.from('policies').select('agent_name, action, decision').eq('tenant_id', auth.id),
       supabase.from('audit_logs').select('*').eq('tenant_id', auth.id).order('created_at', { ascending: false }).limit(60),
     ]);
