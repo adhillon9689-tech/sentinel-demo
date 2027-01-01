@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import AuthScreen from './AuthScreen';
 import Sidebar from './Sidebar';
 import Permissions from './Permissions';
@@ -24,7 +24,6 @@ export default function Home() {
   const [simAction, setSimAction] = useState('');
   const [newAgent, setNewAgent] = useState('');
   const [busy, setBusy] = useState(false);
-  const ver = useRef(0), inflight = useRef(0);
 
   useEffect(() => { const s = localStorage.getItem('sentinel_session'); if (s) setSession(JSON.parse(s)); setReady(true); }, []);
   const token = session?.access_token || '';
@@ -39,20 +38,17 @@ export default function Home() {
   }, []);
 
   const sync = useCallback(async () => {
-    if (!token || inflight.current > 0) return;
-    const v = ver.current;
+    if (!token) return;
     const res = await fetch('/api/evaluate', { headers: { Authorization: `Bearer ${token}` } });
     if (res.status === 401) return signOut();
-    if (v !== ver.current || inflight.current > 0) return;
     const d = await res.json().catch(() => ({}));
     if (res.ok) apply(d);
   }, [token, apply]);
 
-  useEffect(() => { sync(); const t = setInterval(sync, 5000); return () => clearInterval(t); }, [sync]);
+  useEffect(() => { sync(); }, [sync]);
 
   const call = async (method: string, body: Record<string, unknown>) => {
-    setErr(null); ver.current += 1; inflight.current += 1;
-    const v = ver.current;
+    setErr(null);
     if (body.type === 'RULE') {
       const ag = String(body.agent), ac = String(body.action), val = body.val as Decision;
       setData((p) => ({ ...p, agents: p.agents.some((a) => a.name === ag) ? p.agents : [...p.agents, { id: ag, name: ag, description: '' }], actions: p.actions.includes(ac) ? p.actions : [...p.actions, ac], matrix: { ...p.matrix, [ag]: { ...(p.matrix[ag] || {}), [ac]: val } } }));
@@ -60,8 +56,7 @@ export default function Home() {
       const ag = String(body.name).trim();
       setData((p) => ({ ...p, agents: p.agents.some((a) => a.name === ag) ? p.agents : [...p.agents, { id: ag, name: ag, description: '' }] }));
     } else if (body.type === 'APPROVAL') {
-    setData((p) => ({ ...p, logs: p.logs.map((l) => (l.id === body.id ? { ...l, approvalStatus: body.outcome as 'APPROVED' | 'REJECTED' } : l)) }));
-
+      setData((p) => ({ ...p, logs: p.logs.map((l) => (l.id === body.id ? { ...l, approvalStatus: body.outcome as 'APPROVED' | 'REJECTED' } : l)) }));
     }
     setBusy(true);
     try {
@@ -69,9 +64,11 @@ export default function Home() {
       const d = await res.json().catch(() => ({}));
       if (!res.ok) setErr(d.error || `Error ${res.status}`);
       else if (d.apiKey) setApiKey(d.apiKey);
-      else if (d.tenant && v === ver.current) apply(d);
-    } finally { inflight.current -= 1; setBusy(false); }
+      else if (d.id && d.decision) setData((p) => ({ ...p, logs: [d as AuditLogEntry, ...p.logs.slice(0, 59)] }));
+      else if (d.tenant) apply(d);
+    } finally { setBusy(false); }
   };
+
   if (!ready) return <div className="min-h-screen bg-[#F8FAFC]" />;
   if (!session) return <AuthScreen onAuth={setSession} />;
   if (needsWs) return (
@@ -92,7 +89,7 @@ export default function Home() {
       <main className="flex-1 p-8 space-y-6 overflow-y-auto">
         <header className="flex justify-between items-center border-b border-slate-200 pb-5">
           <div><h1 className="text-xl font-semibold">AI Agent Governance</h1><p className="text-xs text-slate-500">{data.tenant} • {session.email}</p></div>
-          <div className="flex items-center gap-3"><span className="text-[11px] font-medium px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">API Enforcement Active</span><button onClick={signOut} className="text-xs bg-white border border-slate-200 px-3.5 py-1.5 rounded-xl">Sign Out</button></div>
+          <div className="flex items-center gap-3"><button onClick={sync} className="text-xs bg-white border border-slate-200 hover:bg-slate-100 px-3 py-1.5 rounded-xl">Refresh</button><button onClick={signOut} className="text-xs bg-white border border-slate-200 hover:bg-slate-100 px-3.5 py-1.5 rounded-xl">Sign Out</button></div>
         </header>
         {err && <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-700">{err}</div>}
         {apiKey && <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex justify-between text-xs font-mono"><span>Save API key: <b>{apiKey}</b></span><button onClick={() => setApiKey(null)} className="underline">Dismiss</button></div>}
