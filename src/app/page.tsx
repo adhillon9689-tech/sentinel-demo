@@ -24,8 +24,7 @@ export default function Home() {
   const [simAction, setSimAction] = useState('');
   const [newAgent, setNewAgent] = useState('');
   const [busy, setBusy] = useState(false);
-  const ver = useRef(0);
-  const inflight = useRef(0);
+  const ver = useRef(0), inflight = useRef(0);
 
   useEffect(() => { const s = localStorage.getItem('sentinel_session'); if (s) setSession(JSON.parse(s)); setReady(true); }, []);
   const token = session?.access_token || '';
@@ -33,11 +32,10 @@ export default function Home() {
 
   const apply = useCallback((d: Record<string, unknown>) => {
     if (d.needsWorkspace) return setNeedsWs(true);
-    if (d.tenant) {
-      setNeedsWs(false); setData(d as typeof data);
-      setSimAgent((p) => p || ((d.agents as AgentItem[])?.[0]?.name) || 'CustomerSupportBot');
-      setSimAction((p) => p || ((d.actions as string[])?.[0]) || 'Send email broadcast to client list');
-    }
+    if (!d.tenant) return;
+    setNeedsWs(false); setData(d as typeof data);
+    setSimAgent((p) => p || ((d.agents as AgentItem[])?.[0]?.name) || 'CustomerSupportBot');
+    setSimAction((p) => p || ((d.actions as string[])?.[0]) || 'Send email broadcast to client list');
   }, []);
 
   const sync = useCallback(async () => {
@@ -50,19 +48,20 @@ export default function Home() {
     if (res.ok) apply(d);
   }, [token, apply]);
 
-  useEffect(() => { sync(); const t = setInterval(sync, 4000); return () => clearInterval(t); }, [sync]);
+  useEffect(() => { sync(); const t = setInterval(sync, 5000); return () => clearInterval(t); }, [sync]);
 
   const call = async (method: string, body: Record<string, unknown>) => {
     setErr(null); ver.current += 1; inflight.current += 1;
     const v = ver.current;
     if (body.type === 'RULE') {
       const ag = String(body.agent), ac = String(body.action), val = body.val as Decision;
-      setData((p) => ({
-        ...p,
-        agents: p.agents.some((a) => a.name === ag) ? p.agents : [...p.agents, { id: ag, name: ag, description: '' }],
-        actions: p.actions.includes(ac) ? p.actions : [...p.actions, ac],
-        matrix: { ...p.matrix, [ag]: { ...(p.matrix[ag] || {}), [ac]: val } },
-      }));
+      setData((p) => ({ ...p, agents: p.agents.some((a) => a.name === ag) ? p.agents : [...p.agents, { id: ag, name: ag, description: '' }], actions: p.actions.includes(ac) ? p.actions : [...p.actions, ac], matrix: { ...p.matrix, [ag]: { ...(p.matrix[ag] || {}), [ac]: val } } }));
+    } else if (body.type === 'AGENT') {
+      const ag = String(body.name).trim();
+      setData((p) => ({ ...p, agents: p.agents.some((a) => a.name === ag) ? p.agents : [...p.agents, { id: ag, name: ag, description: '' }] }));
+    } else if (body.type === 'APPROVAL') {
+    setData((p) => ({ ...p, logs: p.logs.map((l) => (l.id === body.id ? { ...l, approvalStatus: body.outcome as 'APPROVED' | 'REJECTED' } : l)) }));
+
     }
     setBusy(true);
     try {
@@ -73,64 +72,47 @@ export default function Home() {
       else if (d.tenant && v === ver.current) apply(d);
     } finally { inflight.current -= 1; setBusy(false); }
   };
-
-  if (!ready) return <div className="min-h-screen bg-[#050811]" />;
+  if (!ready) return <div className="min-h-screen bg-[#F8FAFC]" />;
   if (!session) return <AuthScreen onAuth={setSession} />;
   if (needsWs) return (
-    <div className="min-h-screen bg-[#050811] text-slate-100 flex items-center justify-center p-4">
-      <form onSubmit={(e) => { e.preventDefault(); call('POST', { workspaceMode: true, name: wsName }); }} className="w-full max-w-md bg-[#0d1424] border border-slate-800 rounded-2xl p-8 space-y-4">
-        <div className="flex justify-between"><h2 className="text-lg font-bold">Name Your Agency Workspace</h2><button type="button" onClick={signOut} className="text-xs text-slate-400">Sign Out</button></div>
-        {err && <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-3">{err}</p>}
-        <input required value={wsName} onChange={(e) => setWsName(e.target.value)} placeholder="e.g. Acme AI Agency" className="w-full bg-[#070b14] border border-slate-700 rounded-lg px-3.5 py-2.5 text-xs" />
-        <button disabled={busy} className="w-full bg-emerald-600 py-2.5 rounded-lg text-xs font-semibold">{busy ? 'Creating...' : 'Create Private Workspace'}</button>
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex items-center justify-center p-4">
+      <form onSubmit={(e) => { e.preventDefault(); call('POST', { workspaceMode: true, name: wsName }); }} className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-8 shadow-sm space-y-4">
+        <div className="flex justify-between"><h2 className="text-lg font-semibold">Name Your Workspace</h2><button type="button" onClick={signOut} className="text-xs text-slate-400">Sign Out</button></div>
+        {err && <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-3">{err}</p>}
+        <input required value={wsName} onChange={(e) => setWsName(e.target.value)} placeholder="e.g. Acme AI Agency" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs outline-none" />
+        <button disabled={busy} className="w-full bg-slate-900 text-white py-2.5 rounded-xl text-xs font-medium">{busy ? 'Creating...' : 'Create Workspace'}</button>
       </form>
     </div>
   );
 
   const pending = data.logs.filter((l) => l.approvalStatus === 'PENDING');
   return (
-    <div className="min-h-screen bg-[#050811] text-slate-100 flex font-sans">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex font-sans antialiased">
       <Sidebar currentTab={tab} setCurrentTab={setTab} pendingCount={pending.length} />
       <main className="flex-1 p-8 space-y-6 overflow-y-auto">
-        <header className="flex justify-between items-center border-b border-slate-800 pb-4">
-          <div><h1 className="text-xl font-bold">AI Agent Governance</h1><p className="text-xs text-slate-400">{data.tenant} • {session.email}</p></div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-mono px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">API ENFORCEMENT • AUDIT ACTIVE</span>
-            <button onClick={signOut} className="text-xs bg-slate-800 px-3 py-1.5 rounded-lg">Sign Out</button>
-          </div>
+        <header className="flex justify-between items-center border-b border-slate-200 pb-5">
+          <div><h1 className="text-xl font-semibold">AI Agent Governance</h1><p className="text-xs text-slate-500">{data.tenant} • {session.email}</p></div>
+          <div className="flex items-center gap-3"><span className="text-[11px] font-medium px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">API Enforcement Active</span><button onClick={signOut} className="text-xs bg-white border border-slate-200 px-3.5 py-1.5 rounded-xl">Sign Out</button></div>
         </header>
-        {err && <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-xs text-red-400">{err}</div>}
-        {apiKey && <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-4 flex justify-between text-xs font-mono"><span>Save API key: <b>{apiKey}</b></span><button onClick={() => setApiKey(null)}>Dismiss</button></div>}
+        {err && <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-700">{err}</div>}
+        {apiKey && <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex justify-between text-xs font-mono"><span>Save API key: <b>{apiKey}</b></span><button onClick={() => setApiKey(null)} className="underline">Dismiss</button></div>}
         {tab === 'dashboard' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-4 gap-4">
-              {[['Agents', data.agents.length], ['Events', data.logs.length], ['Blocked', data.logs.filter((l) => l.decision === 'BLOCK').length], ['Pending', pending.length]].map(([k, v]) => (
-                <div key={String(k)} className="bg-[#0d1424] border border-slate-800 rounded-xl p-4"><p className="text-xs text-slate-400">{k}</p><p className="text-2xl font-bold mt-1">{v}</p></div>
-              ))}
-            </div>
-            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex gap-3">
-              <input value={simAgent} onChange={(e) => setSimAgent(e.target.value)} placeholder="Agent" className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-1" />
-              <input value={simAction} onChange={(e) => setSimAction(e.target.value)} placeholder="Action" className="bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs flex-[2]" />
-              <button disabled={busy} onClick={() => call('POST', { agentName: simAgent, action: simAction })} className="bg-blue-600 px-4 py-2 rounded-lg text-xs font-semibold">{busy ? '...' : 'Evaluate & Save'}</button>
-            </div>
-            <div className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 space-y-2">
-              {data.logs.slice(0, 8).map((l) => <div key={l.id} className="flex justify-between bg-[#070b14] border border-slate-800 rounded-lg px-4 py-2 text-xs"><span><b>{l.agentName}</b> → {l.action}</span><span className="font-mono font-bold text-blue-400">{l.decision}</span></div>)}
-            </div>
+          <div className="space-y-5">
+            <div className="grid grid-cols-4 gap-4">{[['Agents', data.agents.length], ['Events', data.logs.length], ['Blocked', data.logs.filter((l) => l.decision === 'BLOCK').length], ['Pending', pending.length]].map(([k, v]) => <div key={String(k)} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm"><p className="text-xs text-slate-500">{k}</p><p className="text-2xl font-semibold mt-1">{v}</p></div>)}</div>
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex gap-3"><input value={simAgent} onChange={(e) => setSimAgent(e.target.value)} placeholder="Agent" className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs flex-1 outline-none" /><input value={simAction} onChange={(e) => setSimAction(e.target.value)} placeholder="Action" className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs flex-[2] outline-none" /><button disabled={busy} onClick={() => call('POST', { agentName: simAgent, action: simAction })} className="bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-medium">{busy ? '...' : 'Test Evaluation'}</button></div>
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-2">{data.logs.slice(0, 8).map((l) => <div key={l.id} className="flex justify-between bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-xs"><span><b>{l.agentName}</b> → {l.action}</span><span className="font-mono font-semibold">{l.decision}</span></div>)}</div>
           </div>
         )}
         {tab === 'agents' && (
-          <div className="space-y-4">
-            <form onSubmit={async (e) => { e.preventDefault(); await call('PATCH', { type: 'AGENT', name: newAgent }); setNewAgent(''); }} className="bg-[#0d1424] border border-slate-800 rounded-xl p-4 flex gap-3">
-              <input required value={newAgent} onChange={(e) => setNewAgent(e.target.value)} placeholder="e.g. StripeRefundBot" className="flex-1 bg-[#070b14] border border-slate-700 rounded-lg px-3 py-2 text-xs" />
-              <button disabled={busy} className="bg-blue-600 px-4 py-2 rounded-lg text-xs font-semibold">{busy ? '...' : '+ Register Agent'}</button>
-            </form>
-            <div className="grid grid-cols-3 gap-4">{data.agents.map((a) => <div key={a.id} className="bg-[#0d1424] border border-slate-800 rounded-xl p-4"><h3 className="font-bold text-sm">{a.name}</h3><p className="text-xs text-slate-400">{a.description || 'Registered AI agent'}</p></div>)}</div>
+          <div className="space-y-5">
+            <form onSubmit={async (e) => { e.preventDefault(); await call('PATCH', { type: 'AGENT', name: newAgent }); setNewAgent(''); }} className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex gap-3"><input required value={newAgent} onChange={(e) => setNewAgent(e.target.value)} placeholder="e.g. StripeRefundBot" className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs outline-none" /><button disabled={busy} className="bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-medium">{busy ? '...' : '+ Register Agent'}</button></form>
+            <div className="grid grid-cols-3 gap-4">{data.agents.map((a) => <div key={a.id} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm"><h3 className="font-semibold text-sm">{a.name}</h3><p className="text-xs text-slate-500 mt-1">{a.description || 'Registered AI agent'}</p></div>)}</div>
           </div>
         )}
         {tab === 'permissions' && <Permissions agents={data.agents.map((a) => a.name)} actions={data.actions} matrix={data.matrix} onChange={(agent, action, val) => call('PATCH', { type: 'RULE', agent, action, val })} />}
         {tab === 'approvals' && <Approvals pending={pending} onDecide={(id, outcome) => call('PATCH', { type: 'APPROVAL', id, outcome })} />}
         {tab === 'audit' && <AuditHistory logs={data.logs} />}
-        {tab === 'connect' && <ConnectAgent token={token} tenantName={data.tenant} keyPrefix={data.keyPrefix} onRotated={sync} />}
+        {tab === 'connect' && <ConnectAgent token={token} tenantName={data.tenant} keyPrefix={data.keyPrefix} onRotated={(p) => p && setData((prev) => ({ ...prev, keyPrefix: p }))} />}
       </main>
     </div>
   );
